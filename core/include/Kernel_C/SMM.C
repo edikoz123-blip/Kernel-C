@@ -9,12 +9,17 @@ extern char __kernel_end[];
 
 u64 last_address = 0;
 
+register u64 ptr   __asm__("a0") = last_address; /* Reg 1: page pointer */
+register u64 count __asm__("a1") = 512ULL;       /* Reg 2: 512 * 8 = 4096 bytes */
+
 /* ============================================================================
    1. Allocate & Wipe a 4KB Page (Strict 2-Register Loop, Zero Stack)
    ============================================================================ */
 mm_block_t smm_alloc(void) {
-    register u64 ptr   __asm__("a0") = last_address; /* Reg 1: page pointer */
-    register u64 count __asm__("a1") = 512ULL;       /* Reg 2: 512 * 8 = 4096 bytes */
+
+    #define MEM_MIN 0x80200000ULL  /* starter memory usage address */
+    #define MEM_MAX 0x88000000ULL  /* finish memory usage address */
+    //btw it is your choice I just put here random address 
 
     if (ptr == 0) JMP alloc_done;
 
@@ -37,20 +42,41 @@ alloc_done:
     return (mm_block_t)ptr;
 }
 
-/* ============================================================================
-   2. Free a 4KB Page (Strict 1-Register, 4096-Byte Page Alignment Check)
-   ============================================================================ */
+/* Returns 1 if the entire 4096-byte page is all zeros (clean), 0 if dirty/in-use */
+u64 smm_is_page_clean(u64 page_addr) {
+ptr   __asm__("a0") = page_addr;
+count __asm__("a1") = 512ULL;
+
+scan_loop:
+    if (count == 0) JMP page_is_clean;
+    if (MMIO_READ64(ptr) != 0ULL) JMP page_is_dirty;
+    ptr += 8ULL;
+    count--;
+    JMP scan_loop;
+
+page_is_clean:
+    return 1ULL;
+
+page_is_dirty:
+    return 0ULL;
+}
+
+
 void smm_free(mm_block_t block_ptr) {
     register u64 block __asm__("a0") = (u64)block_ptr;
 
-    /* Reject NULL or addresses not aligned to 4096 bytes (0xFFF) */
+    /* 1. Reject NULL or unaligned addresses (must be 4096-byte aligned) */
     if (block == 0) JMP free_done;
     if ((block & 0xFFFULL) != 0) JMP free_done;
 
-    if (block & 0x000ULL){    //0x000ULL gonna looks like this: 0x000FFFFFFFFFFFFF
+    /* 2. Bounds check: reject addresses outside valid RAM pool [mem_min, mem_max) */
+    if (block < MEM_MIN) JMP free_done;
+    if (block >= MEM_MAX) JMP free_done;
+
+    /* 3. Valid page -> push onto free list */
     MMIO_WRITE64(block, last_address);
     last_address = block;
-    }
+
 free_done:
     return;
 }
