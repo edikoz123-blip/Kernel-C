@@ -1,4 +1,10 @@
 /* Minimalist 5-Register Pure Flat RISC-V 64-bit Bootloader (boot.c) */
+/* I didnt named the file correctly so sorry about it but can you check it out?
+I did it on C language helped me to develop my skills even more and I want to give
+you some things that can be helpful for you probably not because you are better than
+me in every aspect but I want to feel useful for you so I try to do some upgrade and 
+tryed to make it only JMPS and optimazed more well with less RAM usage also the SMM.C
+hope this gonna help you my friend */
 #define u8  unsigned char
 #define u32 unsigned int
 #define u64 unsigned long long
