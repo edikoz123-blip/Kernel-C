@@ -5,28 +5,27 @@
 #define MMIO_WRITE64(addr, val) (*(volatile u64 *)(addr) = (u64)(val))
 #define MMIO_READ64(addr)       (*(volatile u64 *)(addr))
 
+/* RAM bounds (adjust to match your target board / linker memory map) */
+#define MEM_MIN 0x80200000ULL
+#define MEM_MAX 0x88000000ULL
+
 extern char __kernel_end[];
 
 u64 last_address = 0;
-
-register u64 ptr   __asm__("a0") = last_address; /* Reg 1: page pointer */
-register u64 count __asm__("a1") = 512ULL;       /* Reg 2: 512 * 8 = 4096 bytes */
 
 /* ============================================================================
    1. Allocate & Wipe a 4KB Page (Strict 2-Register Loop, Zero Stack)
    ============================================================================ */
 mm_block_t smm_alloc(void) {
-
-    #define MEM_MIN 0x80200000ULL  /* starter memory usage address */
-    #define MEM_MAX 0x88000000ULL  /* finish memory usage address */
-    //btw it is your choice I just put here random address 
+    register u64 ptr   __asm__("a0") = last_address; /* Reg 1: page pointer */
+    register u64 count __asm__("a1") = 512ULL;       /* Reg 2: 512 * 8 = 4096 bytes */
 
     if (ptr == 0) JMP alloc_done;
 
-    /* 1. Extract next free block BEFORE wiping the page */
+    /* Extract next free block BEFORE wiping the page */
     last_address = MMIO_READ64(ptr);
 
-    /* 2. Wipe entire 4096-byte page using only 2 registers */
+    /* Wipe entire 4096-byte page using only 2 registers */
 zero_loop:
     if (count == 0) JMP zero_done;
     MMIO_WRITE64(ptr, 0ULL);
@@ -42,10 +41,12 @@ alloc_done:
     return (mm_block_t)ptr;
 }
 
-/* Returns 1 if the entire 4096-byte page is all zeros (clean), 0 if dirty/in-use */
+/* ============================================================================
+   2. Verify Page Cleanliness (Returns 1 if all 4096 bytes are zero, 0 if dirty)
+   ============================================================================ */
 u64 smm_is_page_clean(u64 page_addr) {
-ptr   __asm__("a0") = page_addr;
-count __asm__("a1") = 512ULL;
+    register u64 ptr   __asm__("a0") = page_addr; /* Reg 1: page pointer */
+    register u64 count __asm__("a1") = 512ULL;    /* Reg 2: 512 * 8 = 4096 bytes */
 
 scan_loop:
     if (count == 0) JMP page_is_clean;
@@ -61,19 +62,21 @@ page_is_dirty:
     return 0ULL;
 }
 
-
+/* ============================================================================
+   3. Free a 4KB Page (1-Register Logic, Alignment & RAM Bounds Check)
+   ============================================================================ */
 void smm_free(mm_block_t block_ptr) {
     register u64 block __asm__("a0") = (u64)block_ptr;
 
-    /* 1. Reject NULL or unaligned addresses (must be 4096-byte aligned) */
+    /* Reject NULL or addresses not aligned to 4096 bytes (0xFFF) */
     if (block == 0) JMP free_done;
     if ((block & 0xFFFULL) != 0) JMP free_done;
 
-    /* 2. Bounds check: reject addresses outside valid RAM pool [mem_min, mem_max) */
+    /* Bounds check: reject addresses outside valid RAM pool [MEM_MIN, MEM_MAX) */
     if (block < MEM_MIN) JMP free_done;
     if (block >= MEM_MAX) JMP free_done;
 
-    /* 3. Valid page -> push onto free list */
+    /* Valid page -> push onto free list */
     MMIO_WRITE64(block, last_address);
     last_address = block;
 
@@ -82,7 +85,7 @@ free_done:
 }
 
 /* ============================================================================
-   3. Initialize Memory Pool (100% Flat Loop - Zero Function Calls Inside)
+   4. Initialize Memory Pool (100% Flat Loop - Zero Function Calls Inside)
    ============================================================================ */
 void smm_init(uintptr_t start, size_t size) {
     register u64 curr __asm__("a0") = VM_ROUNDUP((u64)__kernel_end);
