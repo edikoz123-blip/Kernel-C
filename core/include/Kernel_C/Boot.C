@@ -29,11 +29,6 @@ hope this gonna help you my friend */
 extern u8 __bss_start[];
 extern u8 __bss_end[];
 
-struct boot_info {
-    u64 hartid;
-    u64 dtb;
-};
-
 __attribute__((noreturn, section(".startup")))
 void start_bootloader(void) {
     /* Strict 5-Register Architecture */
@@ -42,9 +37,6 @@ void start_bootloader(void) {
     u64 r2 = 0;                    /* Reg 3: BSS end / char to print */
     u64 r3 = 0;                    /* Reg 4: return label address */
     u64 r4 = 0;                    /* Reg 5: dedicated to core race lock */
-    /* Auto-eliminated by GCC until used later */
-    struct boot_info info = { .hartid = r0, .dtb = r1 };
-    (void)info;
 
     /* =====================================================
        1. Core Filter & Atomic Core Race (Using Reg 5: r4)
