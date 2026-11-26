@@ -1,0 +1,57 @@
+/* ============================================================================
+   Bare-Metal RISC-V UART 16550A Debug Driver (Zero RAM, Zero Stack, Flat JMP)
+   ============================================================================
+   HOW THE UART HARDWARE WORKS (Memory-Mapped I/O - MMIO):
+   1. In RISC-V (QEMU 'virt' board), the serial controller (16550A UART) is not
+      accessed via special CPU port instructions—it is mapped directly to physical
+      memory addresses starting at 0x10000000.
+   2. Offset +0 (0x10000000 - THR: Transmitter Holding Register):
+      Writing a single byte (8 bits) here pushes the character directly into
+      the hardware transmit buffer to be sent out over the serial line.
+   3. Offset +5 (0x10000005 - LSR: Line Status Register):
+      Before writing a byte, the CPU must check if the hardware transmitter is
+      ready. Bit 5 (mask 0x20 = 0b00100000) is the THRE flag (Transmitter
+      Holding Register Empty):
+        - Bit 5 == 0 -> UART hardware is still busy shifting out the last byte.
+        - Bit 5 == 1 -> UART buffer is empty and ready for the next character.
+   ============================================================================ */
+
+
+// Works reliably whenever a 16550A UART controller is mapped at 0x10000000 (default on QEMU 'virt')
+#define u8  unsigned char
+#define u64 unsigned long long
+
+/* Direct assembly-style flow & raw hardware pointer access (volatile prevents GCC from optimizing away hardware reads/writes) */
+#define JMP                     goto
+#define JMP_REG(reg)            goto *(void *)(reg)
+#define MMIO_WRITE8(addr, val)  (*(volatile u8 *)(addr) = (u8)(val))
+#define MMIO_READ8(addr)        (*(volatile u8 *)(addr))
+
+#define UART_THR 0x10000000ULL  /* Transmit register: write 1 byte here to send */
+#define UART_LSR 0x10000005ULL  /* Status register: bit 5 (0x20) = ready flag   */
+
+__attribute__((noreturn))
+void debug_uart_demo(void) {
+ register u64 r1 __asm__("x10");    /* the register you need to put the line code(printer) */
+ register u64 r2 __asm__("x11");
+ register u64 r3 __asm__("x12");
+ /* it works like this you putting on x10 the line of code that you want to debug and to see if it Works
+ than you put the line like this (39) and when you execute it you can see that printing it whether it is gets
+ printed it means it works if it isn't printing that mean there some a bug or something (really about the way you put the 
+ print code before or after it) hope this helps! if you didn't understand it you can ask me on telegram I will explain */
+ r2 = r1;   //copy
+ printer:
+
+ while(r2 != 0) {   
+ r3 = (r2 % 10);        // 13243 % 10 = 3 
+
+ waiting_flag:
+ if ((MMIO_READ8(UART_LSR) & 0x20) == 0) JMP wait_uart;
+ MMIO_WRITE(UART_THR, r3);  /* printing the line code error */
+ r2 = r2 / 10;        // lets debug r2 = 13243/10 = 1324.3 
+ JMP printer; 
+ }
+}
+
+/* hello can you pls check if that printer working it is really late for me and I need to go to sleep 
+and wanted to do my promise about finishing it so goodnight */
